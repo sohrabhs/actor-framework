@@ -21,7 +21,14 @@ public final class LocalActorSystem implements ActorSystem {
     private final ConcurrentHashMap<String, ActorRef<?>> topLevelActors = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, ShardRegion<?>> shardRegions = new ConcurrentHashMap<>();
 
+    private final ActorLogger logger;
+
     public LocalActorSystem(ActorSystemConfig config, ExecutorService executor) {
+        this(config, executor, ActorLogger.CONSOLE);
+    }
+
+    public LocalActorSystem(ActorSystemConfig config, ExecutorService executor, ActorLogger logger) {
+        this.logger = java.util.Objects.requireNonNull(logger);
         this.config = config;
         this.executor = executor;
     }
@@ -35,11 +42,11 @@ public final class LocalActorSystem implements ActorSystem {
     public <C> ActorRef<C> spawn(BehaviorFactory<C> factory, String name, SupervisionDecider decider) {
         ActorPath path = ActorPath.root().child(name);
 
-        InMemoryMailbox<C> mailbox = new InMemoryMailbox<>(executor, config.defaultMailboxCapacity());
+        InMemoryMailbox<C> mailbox = new InMemoryMailbox<>(executor, config.defaultMailboxCapacity(), logger, path.toStringPath());
         LocalActorRef<C> ref = new LocalActorRef<>(path, null, mailbox);
 
         LocalActorContext<C> context = new LocalActorContext<>(
-            ref, path, null, executor, decider, config.defaultMailboxCapacity()
+            ref, path, null, executor, decider, config.defaultMailboxCapacity(), logger
         );
 
         Behavior<C> behavior = factory.create(context);
@@ -60,7 +67,7 @@ public final class LocalActorSystem implements ActorSystem {
 
         LocalShardRegion<C, E, S> region = new LocalShardRegion<>(
             typeName, behaviorFactory, eventStore, snapshotStore,
-            executor, config.defaultSupervision(), config.defaultMailboxCapacity()
+            executor, config.defaultSupervision(), config.defaultMailboxCapacity(), logger
         );
 
         shardRegions.put(typeName, region);

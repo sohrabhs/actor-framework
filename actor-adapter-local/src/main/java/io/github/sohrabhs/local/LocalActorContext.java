@@ -24,6 +24,8 @@ public final class LocalActorContext<C> implements ActorContext<C> {
     private final SupervisionDecider supervisionDecider;
     private final int mailboxCapacity;
 
+    private final ActorLogger logger;
+
     public LocalActorContext(
             ActorRef<C> self,
             ActorPath path,
@@ -31,6 +33,17 @@ public final class LocalActorContext<C> implements ActorContext<C> {
             ExecutorService executor,
             SupervisionDecider supervisionDecider,
             int mailboxCapacity) {
+        this(self, path, identity, executor, supervisionDecider, mailboxCapacity, ActorLogger.CONSOLE);
+    }
+
+    public LocalActorContext(
+            ActorRef<C> self,
+            ActorPath path,
+            ActorIdentity identity,
+            ExecutorService executor,
+            SupervisionDecider supervisionDecider,
+            int mailboxCapacity, ActorLogger logger) {
+        this.logger = java.util.Objects.requireNonNull(logger);
         this.self = self;
         this.path = path;
         this.identity = identity;
@@ -58,11 +71,11 @@ public final class LocalActorContext<C> implements ActorContext<C> {
     public <M> ActorRef<M> spawn(BehaviorFactory<M> factory, String childName) {
         ActorPath childPath = path.child(childName);
 
-        InMemoryMailbox<M> mailbox = new InMemoryMailbox<>(executor, mailboxCapacity);
+        InMemoryMailbox<M> mailbox = new InMemoryMailbox<>(executor, mailboxCapacity, logger, childPath.toStringPath());
         LocalActorRef<M> childRef = new LocalActorRef<>(childPath, null, mailbox);
 
         LocalActorContext<M> childContext = new LocalActorContext<>(
-            childRef, childPath, null, executor, supervisionDecider, mailboxCapacity
+            childRef, childPath, null, executor, supervisionDecider, mailboxCapacity, logger
         );
 
         Behavior<M> behavior = factory.create(childContext);
@@ -111,12 +124,12 @@ public final class LocalActorContext<C> implements ActorContext<C> {
         ActorPath childPath = childIdentity.toActorPath();
 
         // 2. Create mailbox and reference
-        InMemoryMailbox<M> mailbox = new InMemoryMailbox<>(executor, mailboxCapacity);
+        InMemoryMailbox<M> mailbox = new InMemoryMailbox<>(executor, mailboxCapacity, logger, childPath.toStringPath());
         LocalActorRef<M> childRef = new LocalActorRef<>(childPath, childIdentity, mailbox);
 
         // 3. Create child context
         LocalActorContext<M> childContext = new LocalActorContext<>(
-            childRef, childPath, childIdentity, executor, supervisionDecider, mailboxCapacity
+            childRef, childPath, childIdentity, executor, supervisionDecider, mailboxCapacity, logger
         );
 
         // 4. Create persistent behavior using the factory
@@ -151,9 +164,19 @@ public final class LocalActorContext<C> implements ActorContext<C> {
         return (ActorRef<M>) children.get(childName);
     }
 
+    private long failures;
+
+    void failure(SupervisionStrategy strategy, Exception failure) {
+        long count = ++failures;
+        if ((count & (count - 1)) == 0 || strategy != SupervisionStrategy.RESUME) {
+            ActorLogger.emit(logger, ActorLogger.Level.ERROR, path.toStringPath(),
+                    "supervision=" + strategy + " failures=" + count + " exception=" + failure.getClass().getName());
+        }
+    }
+
     @Override
     public void log(String message, Object... args) {
         String formatted = args.length > 0 ? String.format(message, args) : message;
-        System.out.println("[" + path.toStringPath() + "] " + formatted);
+        ActorLogger.emit(logger, ActorLogger.Level.DEBUG, path.toStringPath(), formatted);
     }
 }

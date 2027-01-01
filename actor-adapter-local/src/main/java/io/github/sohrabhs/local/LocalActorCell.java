@@ -55,21 +55,19 @@ final class LocalActorCell<C> {
 
     private void handleFailure(Exception e, C message) {
         SupervisionStrategy strategy = supervisionDecider.decide(e);
+        if (context instanceof LocalActorContext<?> local) local.failure(strategy, e);
+        else context.log("Supervision %s after %s", strategy, e.getClass().getName());
         switch (strategy) {
             case RESTART:
-                context.log("Actor restarting due to: %s", e.getMessage());
                 // In a real restart, we'd re-run the behavior factory.
                 // For simplicity in local adapter, we keep current behavior.
                 break;
             case STOP:
-                context.log("Actor stopping due to: %s", e.getMessage());
                 self.mailbox().stop();
                 break;
             case RESUME:
-                context.log("Actor resuming after: %s", e.getMessage());
                 break;
             case ESCALATE:
-                context.log("Escalating failure: %s", e.getMessage());
                 throw new RuntimeException("Escalated from actor " + self.path(), e);
         }
     }

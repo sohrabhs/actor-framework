@@ -35,6 +35,11 @@ public interface ShardRegion<C> {
      */
     void tell(String entityId, C message);
 
+    /** Reports mailbox admission when supported by the underlying reference. */
+    default io.github.sohrabhs.actor.core.mailbox.Delivery tryTell(String entityId, C message) {
+        return entityRefFor(entityId).tryTell(message);
+    }
+
     /**
      * Get a reference to a specific entity.
      * The entity will be created lazily when it receives its first message.

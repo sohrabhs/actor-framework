@@ -1,5 +1,32 @@
 # Actor Abstraction Layer - Complete Architecture & Implementation
 
+## Local delivery in 1.0.0-alpha-4
+
+Use `ref.tryTell(message)` or `region.tryTell(entityId, message)` to check admission.
+Local returns `ACCEPTED`, `FULL`, `STOPPED`, or `EXECUTOR_UNAVAILABLE`. Local `tell`
+throws `DeliveryException` on refusal. Other adapters can report `SENT_UNCONFIRMED`.
+Admission does not guarantee persistence or successful processing. An explicit
+stop discards pending messages. Use an asynchronous executor that throws on
+rejection. Silent discard policies cannot provide reliable admission.
+
+Each Local mailbox preserves FIFO within each of two lanes. `UrgentMessage`
+and `PriorityMessage` with `highPriority() == true` use the priority lane.
+At capacity 16 or higher, one eighth of the slots (rounded down) are reserved
+for priority traffic. After eight priority messages a waiting normal message
+gets a turn. Overflow refuses the new message without evicting earlier traffic.
+
+Pass an `ActorLogger` to route context logs and diagnostics through your host.
+
+```java
+var system = new LocalActorSystem(config, executor, (level, path, message) ->
+        appLogger.log(level.name(), path, message));
+```
+
+The original constructor uses the console. Keep the sink fast. Framework
+diagnostics include actor path, refusal reason, lane, depth, capacity and
+counts without serializing message payloads. Repeated overflow is sampled
+at powers of two per lane. Application calls to context.log supply their own text.
+
 ## 🏗️ Architecture Overview
 
 ```

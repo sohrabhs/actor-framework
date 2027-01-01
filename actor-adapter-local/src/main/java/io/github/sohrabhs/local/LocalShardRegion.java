@@ -45,6 +45,8 @@ public final class LocalShardRegion<C, E, S> implements ShardRegion<C> {
     private final int mailboxCapacity;
     private final ConcurrentHashMap<String, EntityEntry<C>> entities = new ConcurrentHashMap<>();
 
+    private final ActorLogger logger;
+
     public LocalShardRegion(
             String typeName,
             ActorSystem.PersistentBehaviorFactory<C, E, S> behaviorFactory,
@@ -53,6 +55,18 @@ public final class LocalShardRegion<C, E, S> implements ShardRegion<C> {
             ExecutorService executor,
             SupervisionDecider supervisionDecider,
             int mailboxCapacity) {
+        this(typeName, behaviorFactory, eventStore, snapshotStore, executor, supervisionDecider, mailboxCapacity, ActorLogger.CONSOLE);
+    }
+
+    public LocalShardRegion(
+            String typeName,
+            ActorSystem.PersistentBehaviorFactory<C, E, S> behaviorFactory,
+            EventStore<E> eventStore,
+            SnapshotStore<S> snapshotStore,
+            ExecutorService executor,
+            SupervisionDecider supervisionDecider,
+            int mailboxCapacity, ActorLogger logger) {
+        this.logger = java.util.Objects.requireNonNull(logger);
         this.typeName = typeName;
         this.behaviorFactory = behaviorFactory;
         this.eventStore = eventStore;
@@ -122,12 +136,12 @@ public final class LocalShardRegion<C, E, S> implements ShardRegion<C> {
         ActorPath actorPath = identity.toActorPath();
 
         // Create mailbox
-        InMemoryMailbox<C> mailbox = new InMemoryMailbox<>(executor, mailboxCapacity);
+        InMemoryMailbox<C> mailbox = new InMemoryMailbox<>(executor, mailboxCapacity, logger, actorPath.toStringPath());
         LocalActorRef<C> ref = new LocalActorRef<>(actorPath, identity, mailbox);
 
         // Create context
         LocalActorContext<C> context = new LocalActorContext<>(
-                ref, actorPath, identity, executor, supervisionDecider, mailboxCapacity
+                ref, actorPath, identity, executor, supervisionDecider, mailboxCapacity, logger
         );
 
         // Create persistent behavior
