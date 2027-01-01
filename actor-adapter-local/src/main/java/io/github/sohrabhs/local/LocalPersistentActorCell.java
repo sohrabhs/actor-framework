@@ -84,7 +84,6 @@ final class LocalPersistentActorCell<C, E, S> {
         currentState = behavior.emptyState();
         sequenceNumber = 0;
         eventsSinceSnapshot = 0;
-
         // Step 1: Try to load latest snapshot
         Optional<PersistedSnapshot<S>> snapshot = snapshotStore.loadLatest(persistenceId);
         if (snapshot.isPresent()) {
@@ -107,7 +106,7 @@ final class LocalPersistentActorCell<C, E, S> {
 
         // Step 3: Notify recovery complete
         behavior.onRecoveryComplete(context, currentState);
-        context.log("Recovery complete. State: %s", currentState);
+        context.log("Recovery complete");
     }
 
     /**
@@ -123,7 +122,7 @@ final class LocalPersistentActorCell<C, E, S> {
             Effect<E, S> effect = contextualBehavior.onCommand(currentState, command);
 
             if (effect.isUnhandled()) {
-                context.log("Unhandled command: %s", command);
+                context.log("Unhandled command type: %s", command.getClass().getName());
                 return;
             }
 
@@ -146,7 +145,6 @@ final class LocalPersistentActorCell<C, E, S> {
                 snapshotStore.save(persistenceId, sequenceNumber, currentState);
                 eventStore.deleteUpTo(persistenceId, sequenceNumber);
                 eventsSinceSnapshot = 0;
-                context.log("Snapshot saved at seqNr %d", sequenceNumber);
             }
 
             // Run side effects BEFORE stopping
@@ -168,18 +166,17 @@ final class LocalPersistentActorCell<C, E, S> {
 
     private void handleFailure(Exception e, C command) {
         SupervisionStrategy strategy = supervisionDecider.decide(e);
+        if (context instanceof LocalActorContext<?> local) local.failure(strategy, e);
+        else context.log("Supervision %s after %s", strategy, e.getClass().getName());
         switch (strategy) {
             case RESTART:
-                context.log("Persistent actor restarting due to: %s. Re-recovering...", e.getMessage());
                 recover();
                 break;
             case STOP:
-                context.log("Persistent actor stopping due to: %s", e.getMessage());
                 self.mailbox().stop();
                 onSelfStop.run();
                 break;
             case RESUME:
-                context.log("Persistent actor resuming after: %s", e.getMessage());
                 break;
             case ESCALATE:
                 throw new RuntimeException("Escalated from persistent actor " + self.path(), e);
